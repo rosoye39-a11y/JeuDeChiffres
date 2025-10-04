@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Sudoku personnel (thèmes + pavé sous la case)</title>
+  <style>
+    :root{
+      /* Taille unique pour des cases parfaitement carrées */
+      --cell: 56px;
+
+      /* Palette (surclassée par le sélecteur de thème) */
+      --light:#e8f7ea;
+      --strong:#3cb371;
+      --soft-text:#2e8b57;
+      --blink1:#dff8e4;
+      --blink2:#8fdfa0;
+      --accent:#5cb85c;
+      --btn-shadow:#3d8b3d;
+      --yellow:#fff09a;
+      --red-soft:#ffb3b3;
+    }
+    /* Supprime les liserés de tap/clic mobiles */
+    * { -webkit-tap-highlight-color: transparent; }
+
+    body{font-family:Arial,Helvetica,sans-serif;background:#fff;margin:0;padding:18px;color:#033;}
+    .container{display:flex;justify-content:center;}
+    .card{width:1120px;max-width:100%;padding:12px;background:#fff;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,0.06);}
+    .layout{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;}
+
+    /* En-têtes (A-I et 1-9) */
+    .outer{ border-collapse:collapse; border-spacing:0; table-layout:fixed; }
+    .outer th{ width:var(--cell); height:var(--cell); text-align:center; vertical-align:middle; padding:0; border:1px solid #000; background:#fff; color:var(--soft-text); font-weight:700; }
+    .outer td{ padding:0; border:2px solid #000; }
+    .outer tr:first-child th{ border-bottom:2px solid #000; }
+    .outer tr:first-child th:nth-child(4),
+    .outer tr:first-child th:nth-child(7),
+    .outer tr:first-child th:nth-child(10){ border-right:2px solid #000; }
+    .outer tr:nth-child(n+2) > th{ border-right:2px solid #000; width:var(--cell); height:var(--cell); }
+    .outer tr:nth-child(4) > th,
+    .outer tr:nth-child(7) > th,
+    .outer tr:nth-child(10) > th{ border-bottom:2px solid #000; }
+
+    /* Grille 9x9 */
+    .inner{ border-collapse:collapse; border:0; }
+    .inner td{
+      width:var(--cell);
+      height:var(--cell);
+      border:1px solid #000;
+      text-align:center;
+      vertical-align:middle;
+      padding:0;
+    }
+    .inner tr:nth-child(3n) td{ border-bottom:2px solid #000; }
+    .inner td:nth-child(3n){ border-right:2px solid #000; }
+    .inner input{
+      width:100%;height:100%;border:0;text-align:center;font-size:18px;background:transparent;color:#033;
+      outline:none; box-shadow:none;  /* supprime le cadre noir au clic */
+    }
+    .inner input:focus{ outline:none; box-shadow:none; }
+
+    .given{background:var(--light);font-weight:700;color:#000;}
+    .unit-complete{background:var(--strong)!important;color:#fff!important;}
+    .unit-complete input{color:#fff!important;}
+
+    /* Surbrillance "suggestion" fine, sans changer la taille visuelle */
+    .highlight{ box-shadow: inset 0 0 0 3px #f2d31a; }
+
+    /* Barre latérale */
+    .sidebar{width:360px;max-width:100%;background:#fff;padding:14px;border-radius:8px;border:1px solid #d7f0d7;}
+    .controls{display:flex;flex-direction:column;gap:10px;}
+    .row { display:grid; grid-template-columns: var(--label-col, max-content) minmax(0,1fr); align-items:center; column-gap:6mm; row-gap:10px; }
+    .label { font-weight:700; text-align:left; justify-self:start; padding:0; margin:0; white-space:nowrap; }
+    .btn{background:var(--light);border:2px solid var(--accent);border-radius:6px;padding:10px 12px;cursor:pointer;box-shadow:0 4px var(--btn-shadow);transition:all 0.12s;font-size:14px;}
+    .btn:active{box-shadow:none;transform:translateY(2px);}
+    select.btn{appearance:none;-webkit-appearance:none;-moz-appearance:none;}
+    .status{font-size:14px;color:#222;display:flex;gap:8px;align-items:center;}
+
+    .btn-icon{ padding:4px 8px; line-height:1; font-size:13px; box-shadow:0 2px var(--btn-shadow); }
+    .btn-icon:active{ transform:translateY(1px); }
+
+    .wins-wrap{ display:flex; align-items:center; gap:6px; }
+    .wins-emoji-box{ min-width:110px; display:inline-flex; }
+
+    /* Mini-grilles (Solution & Suggestion) — TEINTÉES par le thème */
+    .mini{border-collapse:collapse;margin-top:8px;border:1px solid var(--accent);}
+    .mini th,.mini td{width:24px;height:24px;border:1px solid #666;text-align:center;font-size:12px;padding:0;}
+    .mini th.header{
+      background: var(--light);
+      color: var(--soft-text);
+      font-weight: 700;
+      padding: 0;
+      border-color: var(--accent);
+    }
+    .mini td.suggest{background:var(--yellow);font-weight:700;color:#000;}
+    .hidden{display:none;}
+
+    /* Flash "Bravo !" après victoire */
+    .wins-flash{ font-weight:700; color:var(--soft-text); white-space:nowrap; }
+    .fade-out{ animation:fade 0.4s ease-in forwards; }
+    @keyframes fade{ from{opacity:1} to{opacity:0} }
+
+    /* === Clignotement plein de la case (pas de bordure) === */
+    @keyframes blinkGood {
+      0%,100% { background:#dff8e4; }   /* vert pâle FIXE */
+      50%     { background:#8fdfa0; }   /* vert plus soutenu */
+    }
+    @keyframes blinkBad {
+      0%,100% { background:#ffb3b3; }   /* rouge soutenu */
+      50%     { background:#ffffff; }   /* retour blanc au milieu */
+    }
+    .correct-blink{ animation: blinkGood 0.7s ease-in-out 3; }
+    .error-blink{   animation: blinkBad  0.6s ease-in-out 3; }
+
+    /* === Emoji "Bravo" dansant + étoiles ✨ === */
+    .wins-emoji { position: relative; display:inline-block; margin-left:6px; }
+    .wins-emoji .emoji{
+      display:inline-block;
+      filter: drop-shadow(0 1px 0 rgba(0,0,0,.05));
+      animation: bravoDance 900ms ease-in-out 3;
+      transform-origin: 60% 60%;
+    }
+    @keyframes bravoDance{
+      0%,100%{ transform: translateY(0) rotate(0) scale(1); }
+      20%{  transform: translateY(-2px) rotate(-12deg) scale(1.05); }
+      40%{  transform: translateY(0)  rotate(12deg)  scale(1); }
+      60%{  transform: translateY(-3px) rotate(-10deg) scale(1.08); }
+      80%{  transform: translateY(0)  rotate(10deg)  scale(1); }
+    }
+    .star{
+      position:absolute; top:0; left:0; line-height:1;
+      font-size:12px; opacity:0; pointer-events:none;
+    }
+    .star.pop{ animation: starPop 800ms ease-out forwards; }
+    @keyframes starPop{
+      0%   { opacity:0; transform: translate(0,0) scale(.3) rotate(0); }
+      60%  { opacity:1; }
+      100% { opacity:0; transform: translate(var(--tx), var(--ty)) scale(1) rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce){
+      .wins-emoji .emoji, .star.pop { animation: none !important; }
+    }
+
+    /* Pavé numérique flottant (sous la case) */
+    .floating-keypad{
+      position:absolute;
+      z-index:9999;
+      display:none;
+      grid-template-columns:repeat(3,1fr);
+      gap:6px;
+      background:#fff;
+      border:1px solid #cfd8cf;
+      border-radius:8px;
+      padding:8px;
+      box-shadow:0 8px 24px rgba(0,0,0,0.12);
+    }
+    .floating-keypad button{
+      background:var(--light);
+      border:1px solid #999;
+      border-radius:6px;
+      padding:10px;
+      font-size:16px;
+      cursor:pointer;
+      box-shadow:0 3px var(--btn-shadow);
+    }
+    .floating-keypad button:active{ box-shadow:none; transform:translateY(1px); }
+/* ——— Mise en page uniformisée des lignes ——— */
+.controls {  display:flex; flex-direction:column; gap:10px; }
+.row { display:grid; grid-template-columns: var(--label-col, max-content) minmax(0,1fr); align-items:center; column-gap:6mm; row-gap:10px; }
+.label { font-weight:700; text-align:left; justify-self:start; padding:0; margin:0; white-space:nowrap; }
+
+/* Boutons & selects: centrage du libellé */
+.btn, select.btn { text-align:center; }
+select.btn { text-align-last:center; } /* centre le texte sélectionné dans le select (Chrome/Edge/Firefox) */
+
+/* Largeur uniforme des contrôles de droite */
+.row > .btn, .row > select.btn { width:100%; }
+
+/* Paires de boutons (Reprendre / Mise à zéro) dans la même largeur que "Lancer" */
+.btn-pair { display:grid; grid-template-columns: 1fr 1fr; gap:10px; width:100%; }
+.btn-pair .btn { width:100%; }
+
+/* Valeurs à droite (timer, erreurs, victoires) */
+.value-pill { display:inline-block; padding:8px 12px; border:2px solid var(--accent);
+  background:var(--light); border-radius:6px; font-weight:700; text-align:center; min-width:96px; max-width:100%; }
+
+/* Gagnées : valeur + petite icône "effacer" sur la même ligne, sans dépasser */
+.wins-wrap { display:grid; grid-template-columns: 1fr auto; align-items:center; gap:8px; max-width:100%; }
+.wins-emoji-box { display:none; }
+
+.row.wins-row { }
+
+/* — Fixes spécifiques "Parties gagnées" — */
+.row.wins-row { }
+.row.wins-row .wins-wrap { width: 100%; display: grid; grid-template-columns: 1fr auto; }
+.row.wins-row .value-pill { width: 100%; box-sizing: border-box; }
+
+
+.row.wins-row #resetWinsBtn { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
+
+
+/* Unification largeur/boites des contrôles */
+.btn, select.btn, .value-pill { width:100%; box-sizing:border-box; }
+
+
+/* Parties gagnées : valeur + icône, même largeur que les autres */
+.wins-wrap { display:grid; grid-template-columns: 1fr auto; align-items:center; gap:10px; width:100%; }
+
+
+/* Alignement global : même retrait partout (6mm) et pas de marges latérales parasites */
+.btn, select.btn, .value-pill { width:100%; box-sizing:border-box; margin-left:0; margin-right:0; }
+.wins-wrap { display:grid; grid-template-columns: 1fr auto; align-items:center; gap:10px; width:100%; }
+
+
+/* Colonne libellés fixe + alignement global */
+.btn, select.btn, .value-pill, .btn-pair { width:100%; box-sizing:border-box; margin-left:0; margin-right:0; }
+.btn-pair { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+/* S'assurer que l'icône reset ne décale pas la valeur */
+.wins-wrap { display:grid; grid-template-columns: 1fr auto; align-items:center; gap:10px; width:100%; }
+
+
+/* Colonne droite: largeur uniforme, alignée à 6mm du libellé le plus long ("Parties gagnées") */
+.btn, select.btn, .value-pill, .btn-pair, .wins-wrap { width:100%; box-sizing:border-box; margin-left:0; margin-right:0; }
+.btn-pair { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+.wins-wrap { display:grid; grid-template-columns: 1fr auto; align-items:center; gap:10px; }
+
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <div class="layout">
+      <div>
+        <table class="outer" aria-label="Sudoku avec entêtes">
+          <tr>
+            <th class="corner"></th>
+            <th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th>
+          </tr>
+          <tr><th>A</th><td colspan="9" rowspan="9" style="padding:0"><table id="mainGrid" class="inner"></table></td></tr>
+          <tr><th>B</th></tr>
+          <tr><th>C</th></tr>
+          <tr><th>D</th></tr>
+          <tr><th>E</th></tr>
+          <tr><th>F</th></tr>
+          <tr><th>G</th></tr>
+          <tr><th>H</th></tr>
+          <tr><th>I</th></tr>
+        </table>
+      </div>
+
+      <aside class="sidebar" role="complementary">
+  <div class="controls">
+
+    <!-- 1. Difficulté -->
+    <div class="row">
+      <div class="label">Difficulté</div>
+      <select id="difficulty" class="btn">
+        <option value="easy">Facile (35)</option>
+        <option value="medium" selected>Moyenne (30)</option>
+        <option value="hard">Difficile (25)</option>
+        <option value="expert">Experte (20)</option>
+        <option value="master">Maître (15)</option>
+      </select>
+    </div>
+
+    <!-- 2. Couleur (exactement sous Difficulté) -->
+    <div class="row">
+      <div class="label">Couleur</div>
+      <select id="themeSel" class="btn">
+        <option value="green" selected>Verte</option>
+        <option value="blue">Bleue</option>
+        <option value="caramel">Orange caramel</option>
+      </select>
+    </div>
+
+    <!-- 3. Nouvelle partie : label + bouton -->
+    <div class="row">
+      <div class="label">Nouvelle partie</div>
+      <button id="newBtn" class="btn">Lancer</button>
+    </div>
+
+    <!-- 4. Reprendre & Mise à zéro : même largeur que "Lancer" et juste dessous -->
+    <div class="row">
+      <div class="label"></div>
+      <div class="btn-pair">
+        <button id="pauseBtn" class="btn">Reprendre</button>
+        <button id="resetBtn" class="btn">Mise à zéro</button>
+      </div>
+    </div>
+
+    <!-- 5. Temps : exactement dessous -->
+    <div class="row">
+      <div class="label">Temps</div>
+      <div class="value-pill" id="timer">00:00</div>
+    </div>
+
+    <!-- 6. Voir la solution : même format que Difficulté/Couleur et en dessous Temps -->
+    <div class="row">
+      <div class="label">Solution</div>
+      <button id="solutionBtn" class="btn">Voir la solution</button>
+    </div>
+
+    <!-- 6 bis. Suggestions : même format et juste sous Solution -->
+    <div class="row">
+      <div class="label">Suggestions</div>
+      <button id="suggestBtn" class="btn">Afficher</button>
+    </div>
+
+    <!-- 7. Erreurs : après Suggestions -->
+    <div class="row">
+      <div class="label">Erreurs</div>
+      <div class="value-pill" id="errors">0</div>
+    </div>
+
+    <!-- 7 bis. Parties gagnées : sous Erreurs, valeur + icône effacer, sans dépasser -->
+    <div class="row wins-row">
+      <div class="label" id="winsLabel">Parties gagnées</div>
+      <div class="wins-wrap">
+        <div class="value-pill" id="winsInline">0</div>
+        <button id="resetWinsBtn" class="btn btn-icon" title="Réinitialiser les victoires" aria-label="Réinitialiser les victoires">↺</button>
+        <span id="winsEmojiBox" class="wins-emoji-box"></span>
+      </div>
+    </div>
+
+    <!-- Panneaux mini-grilles (inchangés) -->
+    <div id="solutionPanel" class="mini hidden" aria-hidden="true">
+      <div style="font-size:13px;margin-bottom:6px">Solution (clic pour fermer)</div>
+      <table id="miniSolution" class="mini"></table>
+    </div>
+    <div id="suggestPanel" class="mini hidden" aria-hidden="true">
+      <div style="font-size:13px;margin-bottom:6px">Suggestion (1 chiffre révélé en jaune)</div>
+      <table id="miniSuggest" class="mini"></table>
+    </div>
+
+  </div>
+</aside>
+    </div>
+  </div>
+</div>
+
+<!-- Pavé numérique flottant -->
+<div id="floatKeypad" class="floating-keypad" aria-hidden="true"></div>
+
+<script>
+(() => {
+  const ROWS='ABCDEFGHI'.split('');
+  const mainGrid=document.getElementById('mainGrid');
+  const difficultySel=document.getElementById('difficulty');
+  const themeSel=document.getElementById('themeSel');
+  const errorsEl=document.getElementById('errors');
+  const timerEl=document.getElementById('timer');
+  const pauseBtn=document.getElementById('pauseBtn');
+  const resetBtn=document.getElementById('resetBtn');
+  const solutionBtn=document.getElementById('solutionBtn');
+  const suggestBtn=document.getElementById('suggestBtn');
+  const miniSolution=document.getElementById('miniSolution');
+  const miniSuggest=document.getElementById('miniSuggest');
+  const solutionPanel=document.getElementById('solutionPanel');
+  const suggestPanel=document.getElementById('suggestPanel');
+  const winsInline=document.getElementById('winsInline');
+  const winsEmojiBox=document.getElementById('winsEmojiBox');
+  const resetWinsBtn=document.getElementById('resetWinsBtn');
+  const floatKeypad=document.getElementById('floatKeypad');
+
+  let solution=null, errors=0, timer=0, timerInt=null, paused=false, currentInput=null, currentSuggest=null, won=false;
+  const WINS_KEY='sudokuWins';
+  const THEME_KEY='sudokuTheme';
+
+  
+  // --- Sauvegarde / reprise ---
+  const SAVE_KEY = 'sudokuCurrentV1';
+  function readGridValues() {
+    const vals = Array.from({length:9},()=>Array(9).fill(''));
+    const given = Array.from({length:9},()=>Array(9).fill(false));
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++){
+      const td = document.getElementById(`cell-${r}-${c}`);
+      const inp = td.querySelector('input');
+      vals[r][c]  = (inp.value||'').trim();
+      given[r][c] = inp.disabled;
+    }
+    return { vals, given };
+  }
+  function writeGridValues(vals, given){
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++){
+      const td = document.getElementById(`cell-${r}-${c}`);
+      const inp = td.querySelector('input');
+      td.classList.remove('given','unit-complete','error-blink','highlight','wrong','correct-blink');
+      inp.disabled = !!(given && given[r][c]);
+      inp.value = (vals && vals[r][c]) ? vals[r][c] : '';
+      if(inp.disabled) td.classList.add('given');
+    }
+    refreshUnits();
+          saveState();
+}
+  function saveState(){
+    try{
+      if(!solution) return;
+      const { vals, given } = readGridValues();
+      const data = {
+        version: 1,
+        difficulty: difficultySel.value,
+        theme: themeSel.value,
+        timer,
+        paused,
+        errors,
+        won,
+        solution,
+        values: vals,
+        given
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    }catch(e){/* noop */}
+  }
+  function clearSavedState(){ localStorage.removeItem(SAVE_KEY); }
+  function tryRestore(){
+    try{
+      const raw = localStorage.getItem(SAVE_KEY);
+      if(!raw) return false;
+      const data = JSON.parse(raw);
+      if(!data || data.version!==1) return false;
+      difficultySel.value = data.difficulty || difficultySel.value;
+      themeSel.value = data.theme || themeSel.value;
+      applyTheme(themeSel.value);
+      solution = data.solution;
+      if(!mainGrid.querySelector('tr')) buildGrid();
+      writeGridValues(data.values, data.given);
+      errors = Number(data.errors||0);
+      errorsEl.textContent = String(errors);
+      timer = Number(data.timer||0);
+      const m=Math.floor(timer/60).toString().padStart(2,'0');
+      const s=(timer%60).toString().padStart(2,'0');
+      timerEl.textContent=`${m}:${s}`;
+      paused = !!data.paused;
+      ensureTimerInterval();
+      pauseBtn.textContent = paused ? 'Reprendre' : 'Pause';
+      won = !!data.won;
+      if(won){
+        for(let r=0;r<9;r++) for(let c=0;c<9;c++){
+          const cell=document.getElementById(`cell-${r}-${c}`);
+          const inp=cell.querySelector('input');
+          inp.disabled=true; cell.classList.add('given');
+        }
+        hideFloatKeypad();
+          saveState(); // keep victory state
+}
+      refreshUnits();
+      return true;
+    }catch(e){ return false; }
+  }
+const THEMES = {
+    green:  { light:'#e8f7ea', strong:'#3cb371', soft:'#2e8b57', blink1:'#dff8e4', blink2:'#8fdfa0', accent:'#5cb85c', shadow:'#3d8b3d' },
+    blue:   { light:'#eaf3ff', strong:'#4da3ff', soft:'#1e5aa7', blink1:'#e1efff', blink2:'#a7c7ff', accent:'#6aa8ff', shadow:'#2b6cb0' },
+    caramel:{ light:'#fff1e6', strong:'#d08b3d', soft:'#a6631b', blink1:'#ffe8d6', blink2:'#f3b874', accent:'#e0a45c', shadow:'#b1792f' }
+  };
+
+  function applyTheme(name){
+    const t = THEMES[name] || THEMES.green;
+    const root = document.documentElement.style;
+    root.setProperty('--light', t.light);
+    root.setProperty('--strong', t.strong);
+    root.setProperty('--soft-text', t.soft);
+    root.setProperty('--blink1', t.blink1);
+    root.setProperty('--blink2', t.blink2);
+    root.setProperty('--accent', t.accent);
+    root.setProperty('--btn-shadow', t.shadow);
+  }
+
+  function getWins(){ return Number(localStorage.getItem(WINS_KEY)||0); }
+  function setWins(n){ localStorage.setItem(WINS_KEY, String(n)); }
+  function updateWinsUI(){ winsInline.textContent = String(getWins()); }
+
+  function ensureTimerInterval(){
+    if(!timerInt){
+      timerInt=setInterval(()=>{
+        if(!paused){
+          timer++;
+          const m=Math.floor(timer/60).toString().padStart(2,'0');
+          const s=(timer%60).toString().padStart(2,'0');
+          timerEl.textContent=`${m}:${s}`;
+        }
+      },1000);
+    }
+  }
+
+  function buildGrid(){
+    mainGrid.innerHTML='';
+    for(let r=0;r<9;r++){
+      const tr=document.createElement('tr');
+      for(let c=0;c<9;c++){
+        const td=document.createElement('td');
+        td.id=`cell-${r}-${c}`;
+        const inp=document.createElement('input');
+        inp.maxLength=1; inp.inputMode='numeric';
+        inp.addEventListener('input', (e)=> onInput(e,r,c));
+        inp.addEventListener('focus', ()=> { currentInput=inp; if(!inp.disabled) showFloatKeypad(inp); });
+        inp.addEventListener('click', ()=> { currentInput=inp; if(!inp.disabled) showFloatKeypad(inp); });
+        td.appendChild(inp); tr.appendChild(td);
+      }
+      mainGrid.appendChild(tr);
+    }
+  }
+
+  function generateSolution(){
+    const grid=Array.from({length:9}, ()=>Array(9).fill(0));
+    function canPlace(r,c,n){
+      for(let k=0;k<9;k++){ if(grid[r][k]===n||grid[k][c]===n) return false; }
+      const br=Math.floor(r/3)*3, bc=Math.floor(c/3)*3;
+      for(let i=0;i<3;i++) for(let j=0;j<3;j++) if(grid[br+i][bc+j]===n) return false;
+      return true;
+    }
+    function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]] } return a; }
+    function fill(idx=0){
+      if(idx===81) return true;
+      const r=Math.floor(idx/9), c=idx%9;
+      const nums=shuffle([1,2,3,4,5,6,7,8,9]);
+      for(const n of nums){
+        if(canPlace(r,c,n)){ grid[r][c]=n; if(fill(idx+1)) return true; grid[r][c]=0; }
+      }
+      return false;
+    }
+    fill(0);
+    return grid;
+  }
+
+  /* --- Helper : une case est-elle en train de clignoter ? --- */
+  function isBlinking(td){
+    return td.classList.contains('correct-blink') || td.classList.contains('error-blink');
+  }
+
+  /* --- Rafraîchit couleur des unités, mais seulement si aucune case n'y clignote --- */
+  function refreshUnits(){
+    // Enlève l'état existant
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++)
+      document.getElementById(`cell-${r}-${c}`).classList.remove('unit-complete');
+
+    // Lignes
+    for(let r=0;r<9;r++){
+      const tds=[], vals=[];
+      for(let c=0;c<9;c++){
+        const td = document.getElementById(`cell-${r}-${c}`);
+        tds.push(td);
+        vals.push((td.querySelector('input').value || ''));
+      }
+      const anyBlink = tds.some(isBlinking);
+      if(!anyBlink && isComplete(vals)) tds.forEach(td => td.classList.add('unit-complete'));
+    }
+
+    // Colonnes
+    for(let c=0;c<9;c++){
+      const tds=[], vals=[];
+      for(let r=0;r<9;r++){
+        const td = document.getElementById(`cell-${r}-${c}`);
+        tds.push(td);
+        vals.push((td.querySelector('input').value || ''));
+      }
+      const anyBlink = tds.some(isBlinking);
+      if(!anyBlink && isComplete(vals)) tds.forEach(td => td.classList.add('unit-complete'));
+    }
+
+    // Blocs 3x3
+    for(let br=0;br<3;br++) for(let bc=0;bc<3;bc++){
+      const tds=[], vals=[];
+      for(let i=0;i<3;i++) for(let j=0;j<3;j++){
+        const td = document.getElementById(`cell-${br*3+i}-${bc*3+j}`);
+        tds.push(td);
+        vals.push((td.querySelector('input').value || ''));
+      }
+      const anyBlink = tds.some(isBlinking);
+      if(!anyBlink && isComplete(vals)) tds.forEach(td => td.classList.add('unit-complete'));
+    }
+  }
+
+  function cluesForDifficulty(v){
+    switch(v){
+      case 'easy': return 35;
+      case 'medium': return 30;
+      case 'hard': return 25;
+      case 'expert': return 20;
+      case 'master': return 15;
+      default: return 30;
+    }
+  }
+
+  function makePuzzle(sol, desiredClues){
+    const all=[];
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++) all.push([r,c]);
+    for(let i=all.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [all[i],all[j]]=[all[j],all[i]];
+    }
+    const keep=new Set(all.slice(0,desiredClues).map(p=>p.toString()));
+    const puzzle=Array.from({length:9}, ()=>Array(9).fill(0));
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++) if(keep.has([r,c].toString())) puzzle[r][c]=sol[r][c];
+    return puzzle;
+  }
+
+  function writePuzzle(p){
+    errors=0; errorsEl.textContent=errors; currentSuggest=null; highlight(null); won=false;
+    hideFloatKeypad();
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++){
+      const td=document.getElementById(`cell-${r}-${c}`);
+      const inp=td.querySelector('input');
+      inp.disabled=false; inp.value='';
+      td.classList.remove('given','unit-complete','error-blink','highlight','wrong','correct-blink');
+      if(p[r][c]){ inp.value=p[r][c]; inp.disabled=true; td.classList.add('given'); }
+    }
+    refreshUnits();
+    resetTimer(); // pause après nouvelle partie
+  }
+
+  function isComplete(arr){ return arr.length===9 && arr.every(v=>v.match(/^[1-9]$/)) && new Set(arr).size===9; }
+
+  function isSolved(){
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++){
+      const v=(document.getElementById(`cell-${r}-${c}`).querySelector('input').value||'').trim();
+      if(String(solution[r][c])!==v) return false;
+    }
+    return true;
+  }
+
+  /* --- Emoji "Bravo" dansant + étoiles ✨ --- */
+  function flashBravo(){
+    // Nettoie l’ancienne bannière s’il y en a une
+    const old = winsEmojiBox.querySelector('.wins-flash');
+    if(old) old.remove();
+
+    // Conteneur principal (réutilise la classe pour le fade-out)
+    const wrap = document.createElement('span');
+    wrap.className = 'wins-flash';
+
+    // Emoji + texte
+    const emojiWrap = document.createElement('span');
+    emojiWrap.className = 'wins-emoji';
+    const emoji = document.createElement('span');
+    emoji.className = 'emoji';
+    emoji.setAttribute('aria-hidden','true');
+    emoji.textContent = '👏';
+    emojiWrap.appendChild(emoji);
+
+    const text = document.createElement('span');
+    text.className = 'wins-text';
+    text.textContent = ' Bravo !';
+
+    wrap.appendChild(emojiWrap);
+    wrap.appendChild(text);
+    winsEmojiBox.appendChild(wrap);
+
+    // Petites étoiles ✨ autour de l’emoji
+    const stars = ['✦','★','✧','✨','✪','✶'];
+    const offsets = [
+      [-18,-20], [20,-22], [26,-4],
+      [-24,-6], [0,-26], [0,18]
+    ];
+    offsets.forEach((off, i)=>{
+      const s = document.createElement('span');
+      s.className = 'star';
+      s.textContent = stars[i % stars.length];
+      s.style.setProperty('--tx', off[0] + 'px');
+      s.style.setProperty('--ty', off[1] + 'px');
+      emojiWrap.appendChild(s);
+      setTimeout(()=>{ s.classList.add('pop'); }, 60 * i); // feu d’artifice échelonné
+    });
+
+    // Disparition douce comme avant
+    setTimeout(()=>{
+      wrap.classList.add('fade-out');
+      wrap.addEventListener('animationend', ()=> wrap.remove(), {once:true});
+    }, 2000);
+  }
+
+  function onWin(){
+    if(won) return;
+    won = true;
+    if(timerInt){ clearInterval(timerInt); timerInt=null; }
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++){
+      const cell=document.getElementById(`cell-${r}-${c}`);
+      const inp=cell.querySelector('input');
+      inp.disabled=true; cell.classList.add('given');
+    }
+    const n = getWins() + 1; setWins(n);
+    updateWinsUI();
+    flashBravo();     // ← animation étoilée ici ⭐
+    hideFloatKeypad();
+  }
+
+  function buildMiniSolution(){
+    miniSolution.innerHTML='';
+    const hdr=document.createElement('tr');
+    hdr.appendChild(Object.assign(document.createElement('th'),{className:'header'}));
+    for(let c=0;c<9;c++){ const th=document.createElement('th'); th.className='header'; th.textContent=c+1; hdr.appendChild(th); }
+    miniSolution.appendChild(hdr);
+    for(let r=0;r<9;r++){
+      const tr=document.createElement('tr');
+      const th=document.createElement('th'); th.className='header'; th.textContent=ROWS[r]; tr.appendChild(th);
+      for(let c=0;c<9;c++){ const td=document.createElement('td'); td.textContent=solution[r][c]; tr.appendChild(td); }
+      miniSolution.appendChild(tr);
+    }
+  }
+
+  function buildMiniSuggest(rc){
+    miniSuggest.innerHTML='';
+    const hdr=document.createElement('tr');
+    hdr.appendChild(Object.assign(document.createElement('th'),{className:'header'}));
+    for(let c=0;c<9;c++){ const th=document.createElement('th'); th.className='header'; th.textContent=c+1; hdr.appendChild(th); }
+    miniSuggest.appendChild(hdr);
+    for(let r=0;r<9;r++){
+      const tr=document.createElement('tr');
+      const th=document.createElement('th'); th.className='header'; th.textContent=ROWS[r]; tr.appendChild(th);
+      for(let c=0;c<9;c++){
+        const td=document.createElement('td');
+        if(rc && rc[0]===r && rc[1]===c){ td.classList.add('suggest'); td.textContent=solution[r][c]; }
+        tr.appendChild(td);
+      }
+      miniSuggest.appendChild(tr);
+    }
+  }
+
+  function pickSuggestionCell(){
+    const empties=[];
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++){
+      const td=document.getElementById(`cell-${r}-${c}`);
+      const inp=td.querySelector('input');
+      if(!inp.disabled && !(inp.value && inp.value.match(/^[1-9]$/))) empties.push([r,c]);
+    }
+    if(empties.length===0) return null;
+    return empties[Math.floor(Math.random()*empties.length)];
+  }
+  function highlight(rc){
+    for(let r=0;r<9;r++) for(let c=0;c<9;c++) document.getElementById(`cell-${r}-${c}`).classList.remove('highlight');
+    if(!rc) return;
+    document.getElementById(`cell-${rc[0]}-${rc[1]}`).classList.add('highlight');
+  }
+
+  function toggleSolution(){
+    const h=solutionPanel.classList.toggle('hidden');
+    solutionPanel.setAttribute('aria-hidden', String(h));
+    if(!solutionPanel.classList.contains('hidden')){
+      buildMiniSolution();
+      solutionPanel.onclick=()=>{ solutionPanel.classList.add('hidden'); solutionPanel.setAttribute('aria-hidden','true'); };
+    } else solutionPanel.onclick=null;
+  }
+
+  function toggleSuggest(){
+    const h=suggestPanel.classList.toggle('hidden');
+    suggestPanel.setAttribute('aria-hidden', String(h));
+    if(!suggestPanel.classList.contains('hidden')){
+      const rc=pickSuggestionCell();
+      if(!rc){ buildMiniSuggest(null); highlight(null); currentSuggest=null; }
+      else{ currentSuggest=rc; buildMiniSuggest(rc); highlight(rc); suggestPanel.classList.remove('hidden'); }
+      suggestPanel.onclick=()=>{ suggestPanel.classList.add('hidden'); suggestPanel.setAttribute('aria-hidden','true'); highlight(null); currentSuggest=null; };
+    } else { suggestPanel.onclick=null; highlight(null); currentSuggest=null; }
+  }
+
+  function startTimer(){ paused=false; ensureTimerInterval(); pauseBtn.textContent='Pause'; }
+  function resetTimer(){ timer=0; paused=true; timerEl.textContent='00:00'; ensureTimerInterval(); pauseBtn.textContent='Reprendre';     saveState();
+}
+
+  /* --- Entrée utilisateur avec coloration différée des unités --- */
+  function onInput(e,r,c){
+    const inp=e.target;
+    let v=(inp.value||'').replace(/[^1-9]/g,'').slice(-1);
+    inp.value=v;
+    const td=inp.parentElement;
+
+    if(!v){
+      td.classList.remove('error-blink','wrong','correct-blink');
+      refreshUnits(); // effacer peut casser un “complet”
+      return;
+    }
+
+    if(Number(v)===solution[r][c]){
+      // Clignotement VERT plein
+      td.classList.remove('correct-blink'); void td.offsetWidth; td.classList.add('correct-blink');
+      td.classList.remove('wrong');
+      td.addEventListener('animationend', function onEnd(){
+        td.classList.remove('correct-blink'); td.classList.add('given'); inp.disabled=true;
+        refreshUnits();                // ← on “peint” après le blink
+        td.removeEventListener('animationend', onEnd);
+        if(isSolved()) onWin();        // check victoire après la dernière anima utile
+      }, {once:true});
+    } else {
+      // Clignotement ROUGE plein
+      td.classList.remove('error-blink'); void td.offsetWidth; td.classList.add('error-blink'); td.classList.add('wrong');
+      if(!paused){
+        errors++;
+        errorsEl.textContent = errors;
+      }
+      td.addEventListener('animationend', function onEnd(){
+        inp.value=''; td.classList.remove('error-blink');
+        refreshUnits();                // erreur => maj après blink
+        td.removeEventListener('animationend', onEnd);
+      }, {once:true});
+    }
+  }
+
+  /* Pavé flottant (sous la case) */
+  function buildFloatingKeypad(){
+    floatKeypad.innerHTML='';
+    for(let n=1;n<=9;n++){
+      const b=document.createElement('button');
+      b.type='button';
+      b.textContent=String(n);
+      b.addEventListener('click', ()=>{
+        if(currentInput && !currentInput.disabled){
+          currentInput.value=String(n);
+          currentInput.dispatchEvent(new Event('input',{bubbles:true}));
+          currentInput.focus();
+        }
+        hideFloatKeypad();
+      });
+      floatKeypad.appendChild(b);
+    }
+  }
+  function showFloatKeypad(inp){
+    if(!inp) return;
+    floatKeypad.style.display='grid';
+    floatKeypad.setAttribute('aria-hidden','false');
+    positionFloatKeypad(inp);
+  }
+  function hideFloatKeypad(){
+    floatKeypad.style.display='none';
+    floatKeypad.setAttribute('aria-hidden','true');
+  }
+  function positionFloatKeypad(inp){
+    const rect = inp.getBoundingClientRect();
+    const padding = 6;
+
+    // Mesure provisoire
+    floatKeypad.style.top = '-9999px';
+    floatKeypad.style.left = '-9999px';
+    floatKeypad.style.display = 'grid';
+    const kpWidth  = floatKeypad.offsetWidth  || 140;
+    const kpHeight = floatKeypad.offsetHeight || 140;
+
+    // Position par défaut : SOUS la case, centré
+    let top  = rect.bottom + window.scrollY + padding;
+    let left = rect.left   + window.scrollX + (rect.width - kpWidth)/2;
+
+    // Contraintes écran (horizontal)
+    const minLeft = window.scrollX + 2;
+    const maxLeft = window.scrollX + window.innerWidth - kpWidth - 2;
+    if(left < minLeft) left = minLeft;
+    if(left > maxLeft) left = Math.max(minLeft, maxLeft);
+
+    // Si pas de place en bas, placer AU-DESSUS
+    if(top + kpHeight > window.scrollY + window.innerHeight){
+      top = rect.top + window.scrollY - kpHeight - padding;
+    }
+
+    floatKeypad.style.top  = top + 'px';
+    floatKeypad.style.left = left + 'px';
+  }
+
+  document.addEventListener('mousedown', (e)=>{
+    const isInput = e.target && e.target.closest('#mainGrid input');
+    const isKP = e.target && e.target.closest('#floatKeypad');
+    if(!isInput && !isKP) hideFloatKeypad();
+  });
+  document.addEventListener('keydown', (e)=>{ if(e.key==='Escape') hideFloatKeypad(); });
+  window.addEventListener('scroll', ()=>{
+    if(floatKeypad.style.display!=='none' && currentInput && !currentInput.disabled) positionFloatKeypad(currentInput);
+  }, {passive:true});
+  window.addEventListener('resize', ()=>{
+    if(floatKeypad.style.display!=='none' && currentInput && !currentInput.disabled) positionFloatKeypad(currentInput);
+  });
+
+  // Commandes
+  document.getElementById('newBtn').addEventListener('click', ()=>{
+    const clues=cluesForDifficulty(difficultySel.value);
+    solution=generateSolution();
+    const puzzle=makePuzzle(solution,clues);
+        clearSavedState();
+writePuzzle(puzzle);
+      saveState();
+});
+  solutionBtn.addEventListener('click', toggleSolution);
+  suggestBtn.addEventListener('click', toggleSuggest);
+  pauseBtn.addEventListener('click', ()=>{ paused=!paused; pauseBtn.textContent = paused ? 'Reprendre' : 'Pause'; ensureTimerInterval();     saveState();
+});
+  resetBtn.addEventListener('click', resetTimer);
+  resetWinsBtn.addEventListener('click', ()=>{
+    setWins(0);
+    updateWinsUI();
+    const old = winsEmojiBox.querySelector('.wins-flash'); if(old) old.remove();
+  });
+
+  // Thème (persistance)
+  function loadTheme(){
+    const saved = localStorage.getItem(THEME_KEY) || 'green';
+    themeSel.value = saved;
+    applyTheme(saved);
+  }
+  function saveTheme(){ localStorage.setItem(THEME_KEY, themeSel.value); }
+  themeSel.addEventListener('change', ()=>{ applyTheme(themeSel.value); saveTheme(); });
+
+  // Init
+  loadTheme();
+  updateWinsUI();
+  buildGrid();
+  buildFloatingKeypad();
+  const restored = tryRestore();
+  if(!restored){
+    document.getElementById('newBtn').click();
+    resetTimer();
+  } else {
+    hideFloatKeypad();
+  }
+// Pause au lancement
+})();</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var winsLabel = document.getElementById('winsLabel');
+  var controls = document.querySelector('.controls');
+  if (winsLabel && controls) {
+    // Force the label to natural size (no padding/margins) is already true in CSS
+    // Measure exact rendered width of the bold text
+    var w = Math.ceil(winsLabel.getBoundingClientRect().width);
+    // Apply as a fixed column size so every button starts exactly 6mm to the right of "Parties gagnées"
+    controls.style.setProperty('--label-col', w + 'px');
+  }
+});
+
+<script>window.addEventListener('beforeunload', ()=>{ try{ if(typeof saveState==='function') saveState(); }catch(e){} });</script>
+</body>
+</html>
